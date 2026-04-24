@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Snake Infinity</title>
+    <style>
+        :root { --bg: #0f172a; --panel: #1e293b; --accent: #22d3ee; --danger: #ff5252; }
+        body {
+            display: flex; justify-content: center; align-items: center;
+            min-height: 100vh; margin: 0; background: var(--bg);
+            font-family: sans-serif; flex-direction: column; 
+            touch-action: none; color: white; overflow: hidden;
+        }
+        .game-container { width: 95%; max-width: 360px; display: flex; flex-direction: column; gap: 8px; position: relative; }
+        .stats-header { display: flex; justify-content: space-between; gap: 5px; }
+        .stat-card {
+            background: var(--panel); padding: 8px; border-radius: 12px;
+            flex: 1; border: 1px solid rgba(255,255,255,0.05);
+            display: flex; align-items: center; justify-content: center; gap: 4px;
+        }
+        .stat-val { font-size: 14px; font-weight: bold; color: var(--accent); }
+        canvas { background: #000; border-radius: 20px; width: 100%; border: 2px solid #334155; }
+
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(15, 23, 42, 0.98); border-radius: 20px;
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 100; text-align: center;
+        }
+        .act-btn { border: none; padding: 12px 24px; border-radius: 12px; color: white; font-weight: bold; cursor: pointer; }
+        .pause { background: #f59e0b; } .resume { background: #10b981; } .restart { background: var(--danger); box-shadow: 0 0 15px var(--danger); }
+        
+        .d-pad { display: grid; grid-template-columns: repeat(3, 55px); grid-template-rows: repeat(3, 55px); gap: 8px; margin: 10px auto; direction: ltr; }
+        .joy-btn {
+            background: var(--panel); border: none; border-radius: 15px;
+            color: var(--accent); font-size: 20px; box-shadow: 0 4px 0 #020617;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .up { grid-column: 2; grid-row: 1; } .left { grid-column: 1; grid-row: 2; }
+        .down { grid-column: 2; grid-row: 3; } .right { grid-column: 3; grid-row: 2; }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <div class="stats-header">
+            <div class="stat-card"><i>🍎</i><span id="score">0</span></div>
+            <div class="stat-card"><i>⭐</i><span id="lvl">1</span></div>
+            <div class="stat-card"><i>🏆</i><span id="hs">0</span></div>
+        </div>
+
+        <div style="position: relative;">
+            <canvas id="snakeGame" width="400" height="400"></canvas>
+            <div id="overlay" class="overlay">
+                <h1 id="otitle" style="margin:0;">Level Up!</h1>
+                <p id="obody" style="margin: 15px 0;"></p>
+                <button id="obtn" class="act-btn"></button>
+            </div>
+        </div>
+
+        <div style="display: flex; justify-content: center; gap: 10px;">
+            
+            <button class="act-btn resume" onclick="r()">▶ استئناف</button>
+             <button class="act-btn pause" onclick="p()">⏸ إيقاف مؤقت</button>
+        </div>
+
+        <div class="d-pad">
+            <button class="joy-btn up" onclick="ctrl('UP')">▲</button>
+            <button class="joy-btn left" onclick="ctrl('LEFT')">◀</button>
+            <button class="joy-btn down" onclick="ctrl('DOWN')">▼</button>
+            <button class="joy-btn right" onclick="ctrl('RIGHT')">▶</button>
+        </div>
+    </div>
+
+    <script>
+        const cvs = document.getElementById("snakeGame");
+        const ctx = cvs.getContext("2d");
+        const box = 20;
+        let score, level, paused, isGameOver, snake, food, bonus, bonusTimer, d, speed, gameInterval;
+
+        // دالة التهيئة (تبدأ اللعبة من جديد بدون تحديث الصفحة)
+        function initGame() {
+            score = 0; level = 1; paused = false; isGameOver = false;
+            snake = [{x: 10*box, y: 10*box}, {x: 9*box, y: 10*box}, {x: 8*box, y: 10*box}];
+            food = {x: 5*box, y: 5*box};
+            bonus = null; bonusTimer = 0; d = "RIGHT"; speed = 200;
+            document.getElementById("score").innerText = score;
+            document.getElementById("lvl").innerText = level;
+            document.getElementById("overlay").style.display = "none";
+            clearInterval(gameInterval);
+            gameInterval = setInterval(draw, speed);
+        }
+
+        let hs = localStorage.getItem("snakeCPV10HS") || 0;
+        document.getElementById("hs").innerText = hs;
+
+        function ctrl(n) {
+            if(paused || isGameOver) return;
+            if(n=="LEFT" && d!="RIGHT") d="LEFT";
+            if(n=="UP" && d!="DOWN") d="UP";
+            if(n=="RIGHT" && d!="LEFT") d="RIGHT";
+            if(n=="DOWN" && d!="UP") d="DOWN";
+        }
+        
+        function p() { paused = true; clearInterval(gameInterval); }
+        function r() { if(paused && !isGameOver) { paused = false; gameInterval = setInterval(draw, speed); } }
+
+        function showOverlay(type) {
+            p();
+            const ov = document.getElementById("overlay");
+            const btn = document.getElementById("obtn");
+            ov.style.display = "flex";
+
+            if(type === 'lvl') {
+                document.getElementById("otitle").innerText = "Level Up!";
+                document.getElementById("otitle").style.color = "var(--accent)";
+                document.getElementById("obody").innerText = "وصلت للمستوى " + level;
+                btn.innerText = "استمرار";
+                btn.className = "act-btn resume";
+                btn.onclick = function() { ov.style.display = "none"; r(); };
+            } else {
+                isGameOver = true;
+                document.getElementById("otitle").innerText = "GAME OVER";
+                document.getElementById("otitle").style.color = "var(--danger)";
+                document.getElementById("obody").innerHTML = "نقاطك: " + score;
+                btn.innerText = "إعادة اللعب";
+                btn.className = "act-btn restart";
+                btn.onclick = initGame; // ينادي دالة إعادة الضبط بدلاً من تحديث الصفحة
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = "#000"; ctx.fillRect(0,0,400,400);
+            ctx.font = "22px Arial"; ctx.fillText("🍎", food.x, food.y + 18);
+            if(bonus) { ctx.fillText("💎", bonus.x, bonus.y + 18); bonusTimer--; if(bonusTimer<=0) bonus=null; }
+
+            snake.forEach((p, i) => {
+                ctx.fillStyle = (i === 0) ? "#22d3ee" : "#0891b2";
+                ctx.beginPath(); ctx.arc(p.x+10, p.y+10, (i==0?10:8), 0, Math.PI*2); ctx.fill();
+            });
+
+            let sX = snake[0].x, sY = snake[0].y;
+            if(d=="LEFT") sX-=box; if(d=="UP") sY-=box; if(d=="RIGHT") sX+=box; if(d=="DOWN") sY+=box;
+            if(sX<0) sX=380; else if(sX>380) sX=0; if(sY<0) sY=380; else if(sY>380) sY=0;
+
+            let ate = false;
+            if(sX==food.x && sY==food.y) {
+                score++; ate=true; document.getElementById("score").innerText = score;
+                if(score%10==0) { bonus={x:Math.floor(Math.random()*20)*box, y:Math.floor(Math.random()*20)*box}; bonusTimer=50; }
+                if(score%20==0) { level++; document.getElementById("lvl").innerText=level; speed=Math.max(80, speed-15); showOverlay('lvl'); }
+                food = {x:Math.floor(Math.random()*20)*box, y:Math.floor(Math.random()*20)*box};
+            } else if(bonus && sX==bonus.x && sY==bonus.y) {
+                score+=5; ate=true; document.getElementById("score").innerText=score; bonus=null;
+            }
+
+            let nH = {x:sX, y:sY};
+            for(let i=0; i<snake.length; i++) {
+                if(nH.x==snake[i].x && nH.y==snake[i].y) {
+                    if(score > hs) { hs = score; localStorage.setItem("snakeCPV10HS", hs); document.getElementById("hs").innerText = hs; }
+                    showOverlay('go'); return;
+                }
+            }
+            snake.unshift(nH); if(!ate) snake.pop();
+        }
+
+        // تشغيل اللعبة لأول مرة
+        initGame();
+    </script>
+</body>
+</html>
